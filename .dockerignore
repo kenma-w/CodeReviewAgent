@@ -13,4 +13,7 @@
 *.pem
 *.key
 secrets
+backups
+**/*.dump
+tmp
 frontend/.env*

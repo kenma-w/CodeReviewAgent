@@ -62,6 +62,10 @@ database backups and restore checks, monitoring and the live acceptance test.
 Set `APP_ENV=production` and HTTPS frontend/API origins for deployment. Keep
 database and Redis private.
 
+[Database backup tooling](backups.md) now supports custom-format dumps and a real
+restore check in a disposable database. A synthetic-data round trip passed locally.
+Backup schedules, off-machine retention and hosted monitoring remain to configure.
+
 ## Stored state and recovery
 
 PostgreSQL is authoritative; Redis carries IDs only. One transaction saves a run

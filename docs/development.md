@@ -40,7 +40,8 @@ Migration `0002_auth_findings` adds one-time OAuth states, hashed application
 sessions, verified installation access, per-file coverage, findings and configuration
 snapshots. Migration `0003_jobs` adds settings, feedback, durable webhook records,
 publication attempts, the outbox, leases, and expiring source snippets. The models
-and all three migrations are checked for parity on disposable databases.
+and all migrations are checked for parity on disposable databases. Migration
+`0004_publication_leases` adds publication ownership and bounded crash recovery.
 
 ## Migration workflow
 

@@ -77,3 +77,5 @@ deferred. The 50-PR quality evaluation and hosted deployment have **not** been
 completed. See the [MVP guide](docs/mvp.md), [quality evaluation](docs/quality-evaluation.md),
 [database development notes](docs/development.md), and
 [earlier milestone record](docs/steps-10-14.md).
+
+Database dump and restore-check commands are in the [backup guide](docs/backups.md).

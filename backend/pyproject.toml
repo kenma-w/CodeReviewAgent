@@ -38,7 +38,10 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-markers = ["postgres: uses disposable databases on a running PostgreSQL server"]
+markers = [
+    "postgres: uses disposable databases on a running PostgreSQL server",
+    "docker: uses the local Compose PostgreSQL container for backup verification",
+]
 
 [dependency-groups]
 dev = [

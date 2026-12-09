@@ -117,3 +117,43 @@ def test_multiple_files_checkpoint_each_result() -> None:
         assert checkpoint.await_count == 2
 
     run(scenario())
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "claude_billing_required",
+        "claude_authentication_failed",
+        "claude_permission_denied",
+        "claude_disabled",
+        "claude_model_unavailable",
+    ],
+)
+@pytest.mark.parametrize("completed_first", [False, True])
+def test_blocked_provider_stops_with_results_preserved(error: str, completed_first: bool) -> None:
+    rt, github, provider = runtime()
+    github.changed_files.return_value = [
+        file_data(),
+        file_data(filename="second.py"),
+        file_data(filename="third.py"),
+    ]
+    github.pull_request.return_value = pr_data(changed_files=3)
+    blocked = ClaudeResult(usage={}, error=error)
+    provider.analyse.side_effect = (
+        [provider.analyse.return_value, blocked] if completed_first else [blocked]
+    )
+    checkpoint = AsyncMock()
+    rt.on_result = checkpoint
+
+    async def scenario() -> None:
+        result = await build_review_graph(rt).ainvoke({}, {"recursion_limit": 60})
+        assert result["status"] == ("partial" if completed_first else "failed")
+        assert result["errors"] == [error]
+        assert result["incomplete"] is True
+        assert provider.analyse.await_count == (2 if completed_first else 1)
+        assert checkpoint.await_count == int(completed_first)
+        assert len(result["analyses"]) == int(completed_first)
+        assert result["file_status"]["third.py"] == ("skipped", "provider_blocked")
+        assert sum(status == "failed" for status, _ in result["file_status"].values()) == 1
+
+    run(scenario())

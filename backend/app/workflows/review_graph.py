@@ -278,7 +278,9 @@ def build_review_graph(runtime: ReviewRuntime) -> Any:
         "analyse", lambda s: s["next"], {"validate": "validate", "context": "context"}
     )
     graph.add_conditional_edges(
-        "validate", lambda s: s["next"], {"analyse": "analyse", "context": "context"}
+        "validate",
+        lambda s: s["next"],
+        {"analyse": "analyse", "context": "context", "summary": "summary"},
     )
     graph.add_edge("summary", END)
     return graph.compile()

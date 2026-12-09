@@ -1,5 +1,10 @@
 # Production deployment setup (step 26)
 
+The selected managed-host route is now [Vercel plus Railway](vercel-railway.md).
+That production definition enables Claude at the user's request; all automated
+verification remains mocked. The Compose instructions below describe the
+alternative server deployment and retain their paused-analysis default.
+
 The production Compose configuration is prepared and validated locally. No public
 deployment or live-provider demonstration has been performed. Paid calls remain
 disabled by default. Step 26's final acceptance test is still pending.

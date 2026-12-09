@@ -195,10 +195,16 @@ class GitHubClient:
             ) from None
 
     def app_token(self) -> str:
-        if not self.settings.github_app_id or not self.settings.github_private_key_path:
+        if not self.settings.github_app_id or not (
+            self.settings.github_private_key or self.settings.github_private_key_path
+        ):
             raise ConfigurationError("GitHub App ID and private key are required.")
         try:
-            private_key = self.settings.github_private_key_path.read_bytes()
+            if self.settings.github_private_key:
+                private_key = self.settings.github_private_key.get_secret_value().encode()
+            else:
+                assert self.settings.github_private_key_path is not None
+                private_key = self.settings.github_private_key_path.read_bytes()
             now = int(time.time())
             return jwt.encode(
                 {"iat": now - 60, "exp": now + 540, "iss": self.settings.github_app_id},

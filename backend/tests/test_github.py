@@ -11,6 +11,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import SecretStr
 
 from app.core.errors import AppError
 from app.integrations.github import GitHubClient
@@ -114,7 +115,8 @@ def test_transient_failure_retries_are_bounded(monkeypatch: pytest.MonkeyPatch) 
     run(scenario())
 
 
-def test_installation_jwt_is_signed_and_tokens_are_cached(tmp_path: Path) -> None:
+@pytest.mark.parametrize("key_source", ["file", "environment"])
+def test_installation_jwt_is_signed_and_tokens_are_cached(tmp_path: Path, key_source: str) -> None:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     key_path = tmp_path / "app.pem"
     key_path.write_bytes(
@@ -126,6 +128,9 @@ def test_installation_jwt_is_signed_and_tokens_are_cached(tmp_path: Path) -> Non
     )
     settings = _make_test_settings()
     settings.github_app_id, settings.github_private_key_path = "123", key_path
+    if key_source == "environment":
+        settings.github_private_key = SecretStr(key_path.read_text())
+        settings.github_private_key_path = None
     calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:

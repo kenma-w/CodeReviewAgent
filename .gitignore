@@ -33,6 +33,7 @@ frontend/build/
 *.tsbuildinfo
 playwright-report/
 test-results/
+.vercel/
 
 # Logs & temporary files
 backups/

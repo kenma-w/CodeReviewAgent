@@ -17,3 +17,5 @@ backups
 **/*.dump
 tmp
 frontend/.env*
+**/.vercel
+**/.railway/node_modules

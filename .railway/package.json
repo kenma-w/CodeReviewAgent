@@ -1,0 +1,13 @@
+{
+  "name": "code-review-agent-infrastructure",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && node check.mjs"
+  },
+  "devDependencies": {
+    "railway": "3.21.0",
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  }
+}

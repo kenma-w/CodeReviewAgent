@@ -166,3 +166,27 @@ def test_production_can_start_without_claude_while_analysis_is_paused(
         monkeypatch.setenv(name, value)
     settings = load_settings(env_file=None)
     assert settings.anthropic_api_key is None and not settings.claude_api_enabled
+
+
+def test_production_accepts_a_secret_key_variable_without_a_mounted_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_core_env(monkeypatch)
+    for name, value in {
+        "APP_ENV": "production",
+        "FRONTEND_URL": "https://review.vercel.app",
+        "PUBLIC_API_URL": "https://review.vercel.app",
+        "CLAUDE_API_ENABLED": "true",
+        "ANTHROPIC_API_KEY": "fake-provider-key",
+        "GITHUB_APP_ID": "123",
+        "GITHUB_CLIENT_ID": "Iv1.test",
+        "GITHUB_CLIENT_SECRET": "fake-secret",
+        "GITHUB_WEBHOOK_SECRET": "fake-webhook",
+        "GITHUB_PRIVATE_KEY": "fake-private-key",
+        "GITHUB_PRIVATE_KEY_PATH": "not-a-mounted-file.pem",
+    }.items():
+        monkeypatch.setenv(name, value)
+    settings = load_settings(env_file=None)
+    settings.require_github_settings()
+    assert settings.claude_api_enabled
+    assert "fake-private-key" not in repr(settings)

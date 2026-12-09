@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     github_app_id: str | None = None
     github_client_id: str | None = None
     github_client_secret: SecretStr | None = None
+    github_private_key: SecretStr | None = None
     github_private_key_path: Path | None = None
     github_webhook_secret: SecretStr | None = None
 
@@ -130,6 +131,7 @@ class Settings(BaseSettings):
     @field_validator(
         "anthropic_api_key",
         "github_client_secret",
+        "github_private_key",
         "github_webhook_secret",
         mode="before",
     )
@@ -193,12 +195,13 @@ class Settings(BaseSettings):
             missing.append("GITHUB_CLIENT_ID")
         if _is_blank_secret(self.github_client_secret):
             missing.append("GITHUB_CLIENT_SECRET")
-        if self.github_private_key_path is None:
-            missing.append("GITHUB_PRIVATE_KEY_PATH")
-        elif not self.github_private_key_path.is_file():
-            missing.append(
-                f"GITHUB_PRIVATE_KEY_PATH (file not found: {self.github_private_key_path})"
-            )
+        if _is_blank_secret(self.github_private_key):
+            if self.github_private_key_path is None:
+                missing.append("GITHUB_PRIVATE_KEY or GITHUB_PRIVATE_KEY_PATH")
+            elif not self.github_private_key_path.is_file():
+                missing.append(
+                    f"GITHUB_PRIVATE_KEY_PATH (file not found: {self.github_private_key_path})"
+                )
         if _is_blank_secret(self.github_webhook_secret):
             missing.append("GITHUB_WEBHOOK_SECRET")
 

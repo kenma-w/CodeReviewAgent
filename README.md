@@ -81,3 +81,7 @@ completed. See the [MVP guide](docs/mvp.md), [quality evaluation](docs/quality-e
 Database dump and restore-check commands are in the [backup guide](docs/backups.md).
 The [production setup guide](docs/deployment.md) covers the separate HTTPS stack,
 health checks and remaining deployment acceptance work.
+
+The selected hosting setup is [Vercel for the frontend and Railway for the backend](docs/vercel-railway.md).
+Its production definition enables Claude; verification still uses fake providers
+and never triggers a paid review. Local development remains disabled by default.

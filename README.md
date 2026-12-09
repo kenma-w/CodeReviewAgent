@@ -7,7 +7,7 @@ An automated pull request review system that connects to GitHub repositories via
 - **Backend API:** Python 3.12, FastAPI, Pydantic, SQLAlchemy 2.0 (Psycopg 3 async)
 - **Background Processing:** Celery (Linux container) + Redis + PostgreSQL outbox pattern (Psycopg 3 sync)
 - **Workflow & AI:** LangGraph + Anthropic Python SDK (Claude structured outputs + prompt caching)
-- **Frontend:** React, TypeScript, Vite, CSS Modules, TanStack Query, React Router, OpenAPI-generated types
+- **Frontend:** React (JSX), Vite, CSS Modules (GitHub Primer-inspired UI), TanStack Query, React Router, Zod
 - **Infrastructure:** Docker Compose (PostgreSQL, Redis, API, Celery worker)
 
 ## Repository Layout

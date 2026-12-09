@@ -36,7 +36,7 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

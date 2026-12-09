@@ -20,14 +20,14 @@ jobs:
   deployment:
     runs-on: ubuntu-latest
     env:
-      APP_ENV_FILE: deploy/production.env.example
+      APP_ENV_FILE: .env.production.example
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose --env-file deploy/production.env.example -f compose.production.yaml config --format json | python deploy/check_config.py --expect-analysis-paused
-      - run: docker run --rm --network none -e APP_DOMAIN=review.example.com -e ACME_EMAIL=you@example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - run: docker run --rm --network none -e APP_DOMAIN=:8080 -e ACME_EMAIL=you@example.com -v "$PWD/deploy:/checks:ro" -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint sh caddy:2-alpine /checks/check_proxy.sh
-      - run: docker build -f deploy/Dockerfile.web -t codereviewagent-web:check .
-      - run: docker run --rm -i --network none --entrypoint python codereviewagent-web:check - < deploy/check_web.py
+      - run: docker compose --env-file .env.production.example -f compose.production.yaml config --format json | python .github/scripts/check_config.py --expect-analysis-paused
+      - run: docker run --rm --network none -e APP_DOMAIN=review.example.com -e ACME_EMAIL=you@example.com -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - run: docker run --rm --network none -e APP_DOMAIN=:8080 -e ACME_EMAIL=you@example.com -v "$PWD/.github/scripts:/checks:ro" -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint sh caddy:2-alpine /checks/check_proxy.sh
+      - run: docker build -f backend/Dockerfile.web -t codereviewagent-web:check .
+      - run: docker run --rm -i --network none --entrypoint python codereviewagent-web:check - < .github/scripts/check_web.py
   backend:
     runs-on: ubuntu-latest
     services:
@@ -58,8 +58,8 @@ jobs:
           python-version: '3.12'
       - run: uv sync --locked
       - run: uv run ruff check .
-      - run: uv run ruff check ../deploy/check_config.py ../deploy/check_web.py --config pyproject.toml
-      - run: uv run mypy app tests migrations ../deploy/check_config.py ../deploy/check_web.py
+      - run: uv run ruff check ../.github/scripts/check_config.py ../.github/scripts/check_web.py --config pyproject.toml
+      - run: uv run mypy app tests migrations ../.github/scripts/check_config.py ../.github/scripts/check_web.py
       - run: uv run pytest --cov=app
   frontend:
     runs-on: ubuntu-latest

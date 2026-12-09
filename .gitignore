@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.pem
 *.key
 *.p12
@@ -40,6 +41,8 @@ backups/
 *.dump
 *.log
 tmp/
+docs/
+deploy/
 
 # Editors & OS files
 .vscode/

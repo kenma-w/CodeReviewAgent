@@ -38,4 +38,5 @@ $env:RUN_POSTGRES_TESTS = '1'
 uv run pytest
 ```
 
-See [development notes](../docs/development.md) for migration commands and schema details.
+Use `uv run alembic current` and `uv run alembic check` to inspect migration state
+and model parity. The API does not create database tables automatically.

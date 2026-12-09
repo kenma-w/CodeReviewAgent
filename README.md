@@ -73,15 +73,39 @@ CI, local evaluation tooling and Docker deployment files are included.
 Real GitHub ping, login and repository access were verified earlier. The
 [demo PR](https://github.com/kenma-w/skills-introduction-to-github/pull/4) remains
 available, but successful live Claude analysis and end-to-end publication are
-deferred. The 50-PR quality evaluation and hosted deployment have **not** been
-completed. See the [MVP guide](docs/mvp.md), [quality evaluation](docs/quality-evaluation.md),
-[database development notes](docs/development.md), and
-[earlier milestone record](docs/steps-10-14.md).
+deferred. The 50-PR quality evaluation has not been completed.
 
-Database dump and restore-check commands are in the [backup guide](docs/backups.md).
-The [production setup guide](docs/deployment.md) covers the separate HTTPS stack,
-health checks and remaining deployment acceptance work.
+## Hosted application
 
-The selected hosting setup is [Vercel for the frontend and Railway for the backend](docs/vercel-railway.md).
-Its production definition enables Claude; verification still uses fake providers
-and never triggers a paid review. Local development remains disabled by default.
+- Frontend: https://code-review-agent-pink.vercel.app
+- Offline demo: https://code-review-agent-pink.vercel.app/?demo=1
+- API readiness: https://api-production-740c3fe3.up.railway.app/health/ready
+
+Vercel hosts `frontend/`; Railway hosts the API, worker, dispatcher, PostgreSQL
+and Redis. `.railway/railway.ts` defines the backend infrastructure. Production
+Claude is enabled at the user's request. Verification uses fake providers and
+does not trigger paid reviews. Public frontend routes, the API proxy and database/
+Redis readiness have passed. Deployed GitHub login still requires the App URLs
+below to be configured and verified.
+
+Vercel's `RAILWAY_API_ORIGIN` points to the Railway HTTPS API origin. Keep
+`VITE_API_BASE=/api/v1` (or unset) so browser requests use Vercel's proxy. Railway's
+`FRONTEND_URL` and `PUBLIC_API_URL` both use the stable Vercel frontend origin;
+this keeps secure HTTP-only cookies on the browser's domain.
+
+Set the GitHub App homepage to the frontend URL, the user authorization callback
+to `https://code-review-agent-pink.vercel.app/api/v1/auth/github/callback`, and the
+webhook to `https://api-production-740c3fe3.up.railway.app/api/v1/webhooks/github`.
+Use the configured webhook secret. Repository permissions are Metadata/Contents
+read and Pull requests write; subscribe to pull requests, installation and
+installation repositories events.
+
+Production secrets stay in Railway variables. `GITHUB_PRIVATE_KEY` accepts a PEM
+with actual line breaks; local/Compose operation can use `GITHUB_PRIVATE_KEY_PATH`.
+Never put credentials in frontend variables. Configure hosted backups and
+monitoring separately. `python -m app.backup --help` describes the local Compose
+backup utility; it does not back up Railway's managed database.
+
+`docs/` and `deploy/` are local-only directories excluded from Git and image
+contexts. CI helpers live in `.github/scripts/`. The optional server stack uses
+`compose.production.yaml`, `.env.production.example` and `frontend/Caddyfile`.

@@ -16,6 +16,8 @@ secrets
 backups
 **/*.dump
 tmp
+docs
+deploy
 frontend/.env*
 **/.vercel
 **/.railway/node_modules

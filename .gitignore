@@ -1,0 +1,47 @@
+# Environment & secrets (keep .env.example committed)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.Python
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node & frontend build artifacts
+node_modules/
+frontend/dist/
+frontend/build/
+.vite/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Logs & temporary files
+*.log
+tmp/
+
+# Editors & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

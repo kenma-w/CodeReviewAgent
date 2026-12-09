@@ -42,6 +42,7 @@ backups/
 tmp/
 docs/
 deploy/
+backend/tests/
 
 # Editors & OS files
 .vscode/

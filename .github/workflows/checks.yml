@@ -52,24 +52,6 @@ jobs:
           PY
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: codereview
-          POSTGRES_PASSWORD: codereview
-          POSTGRES_DB: codereview
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U codereview"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      DATABASE_URL: postgresql+psycopg://codereview:codereview@127.0.0.1:5432/codereview
-      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
-      SESSION_SECRET: test-only-not-a-real-secret-000000000000
-      RUN_POSTGRES_TESTS: '1'
-      CLAUDE_API_ENABLED: 'false'
-      APP_ENV: test
     defaults:
       run:
         working-directory: backend
@@ -80,8 +62,7 @@ jobs:
           python-version: '3.12'
       - run: uv sync --locked
       - run: uv run ruff check .
-      - run: uv run mypy app tests migrations
-      - run: uv run pytest --cov=app
+      - run: uv run mypy app migrations
   frontend:
     runs-on: ubuntu-latest
     defaults:

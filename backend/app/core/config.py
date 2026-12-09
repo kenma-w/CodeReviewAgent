@@ -3,9 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
@@ -56,11 +59,20 @@ class Settings(BaseSettings):
 
     # Anthropic / Claude
     anthropic_api_key: SecretStr | None = None
-    claude_model: str = "claude-sonnet-4-5"
+    claude_model: str = "claude-sonnet-5-5"
+    claude_api_enabled: bool = False
+    github_app_slug: str = "sameer-code-review-agent"
+    review_timeout_seconds: int = Field(default=180, ge=30, le=600)
+    review_concurrency: int = Field(default=2, ge=1, le=8)
+    review_max_input_tokens: int = Field(default=30000, ge=1000, le=100000)
+    review_max_total_output_tokens: int = Field(default=16000, ge=256, le=64000)
 
     # Review guardrails
     review_max_files: int = Field(default=25, ge=1, le=100)
     review_max_changed_lines: int = Field(default=1500, ge=50, le=20000)
+    review_max_context_bytes: int = Field(default=60000, ge=1000, le=200000)
+    review_max_output_tokens: int = Field(default=4096, ge=256, le=8192)
+    session_hours: int = Field(default=8, ge=1, le=24)
 
     # GitHub App & OAuth
     github_app_id: str | None = None
@@ -75,7 +87,17 @@ class Settings(BaseSettings):
         cleaned = value.strip()
         if not cleaned.startswith(("postgresql://", "postgresql+psycopg://")):
             raise ValueError("must start with 'postgresql+psycopg://' or 'postgresql://'")
-        return cleaned
+        try:
+            url = make_url(cleaned)
+            if (
+                not url.host
+                or not url.database
+                or (url.port is not None and not 1 <= url.port <= 65535)
+            ):
+                raise ValueError
+        except (ArgumentError, ValueError):
+            raise ValueError("must contain a valid host, port, and database name") from None
+        return url.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
 
     @field_validator("celery_broker_url")
     @classmethod
@@ -91,6 +113,17 @@ class Settings(BaseSettings):
         cleaned = value.strip().rstrip("/")
         if not cleaned.startswith(("http://", "https://")):
             raise ValueError("must start with 'http://' or 'https://'")
+        parsed = urlsplit(cleaned)
+        if (
+            not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("must be an HTTP origin without credentials, query, or fragment")
+        if parsed.path:
+            raise ValueError("must be an HTTP origin without a path")
         return cleaned
 
     @field_validator(
@@ -133,6 +166,14 @@ class Settings(BaseSettings):
             raise ConfigurationError(
                 "Missing required Claude configuration:\n"
                 "  - ANTHROPIC_API_KEY: must be set to call Claude"
+            )
+
+    def require_webhook_settings(self) -> None:
+        """Allow signature verification before the rest of the GitHub App is configured."""
+        if _is_blank_secret(self.github_webhook_secret):
+            raise ConfigurationError(
+                "Missing required webhook configuration:\n"
+                "  - GITHUB_WEBHOOK_SECRET: must be set to verify GitHub deliveries"
             )
 
     def require_github_settings(self) -> None:

@@ -1,4 +1,60 @@
 services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: .env
+    environment: &backend_environment
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-codereview}:${POSTGRES_PASSWORD:-codereview}@postgres:5432/${POSTGRES_DB:-codereview}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+      CLAUDE_API_ENABLED: ${CLAUDE_API_ENABLED:-false}
+    volumes: &backend_keys
+      - type: bind
+        source: ${GITHUB_PRIVATE_KEY_PATH:-./secrets/github-app.pem}
+        target: /run/secrets/github-app.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.asgi:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [app_network]
+
+  worker:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    env_file: .env
+    environment: *backend_environment
+    volumes: *backend_keys
+    command: ["celery", "-A", "app.tasks.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [app_network]
+
+  dispatcher:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    env_file: .env
+    environment: *backend_environment
+    volumes: *backend_keys
+    command: ["celery", "-A", "app.tasks.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [app_network]
+
+  frontend:
+    build: {context: ., dockerfile: frontend/Dockerfile}
+    ports: ["127.0.0.1:5173:80"]
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [app_network]
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped

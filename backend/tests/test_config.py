@@ -10,6 +10,7 @@ VALID_SECRET = "a" * 32
 
 
 def _set_core_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "local")
     monkeypatch.setenv(
         "DATABASE_URL",
         "postgresql+psycopg://codereview:codereview@localhost:5432/codereview",
@@ -69,6 +70,31 @@ def test_invalid_database_scheme_raises_clear_error(
         load_settings(env_file=None)
 
     assert "DATABASE_URL" in str(exc_info.value)
+
+
+def test_postgres_url_uses_the_installed_psycopg3_driver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_core_env(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:p%40ss@localhost:5432/reviews")
+    settings = load_settings(env_file=None)
+    assert settings.database_url == "postgresql+psycopg://user:p%40ss@localhost:5432/reviews"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["postgresql://", "postgresql://localhost", "postgresql://user:secret@localhost:bad/reviews"],
+)
+def test_invalid_database_address_fails_at_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+) -> None:
+    _set_core_env(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", url)
+    with pytest.raises(ConfigurationError) as exc_info:
+        load_settings(env_file=None)
+    assert "DATABASE_URL" in str(exc_info.value)
+    assert "secret@" not in str(exc_info.value)
 
 
 def test_require_claude_and_github_settings(

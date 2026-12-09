@@ -1,13 +1,16 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import App from './App.jsx'
+import { polling } from "./api.js";
+import { describe, expect, it } from "vitest";
 
-describe('App', () => {
-  it('renders the Code Review Agent header and starter box', () => {
-    render(<App />)
-    expect(screen.getByText('Code Review Agent')).toBeInTheDocument()
+describe("App", () => {
+  it("polls active review states and stops at a terminal result", () => {
+    expect(polling({ state: { data: { status: "running" } } })).toBe(3000);
+    expect(polling({ state: { data: { status: "completed" } } })).toBe(false);
     expect(
-      screen.getByRole('heading', { name: /frontend starter ready/i }),
-    ).toBeInTheDocument()
-  })
-})
+      polling({
+        state: {
+          data: { status: "completed", publication: { status: "queued" } },
+        },
+      }),
+    ).toBe(3000);
+  });
+});

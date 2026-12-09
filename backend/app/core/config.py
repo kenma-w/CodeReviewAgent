@@ -156,7 +156,14 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> "Settings":
         if self.app_env == "production":
-            self.require_claude_settings()
+            if not all(
+                url.startswith("https://") for url in (self.frontend_url, self.public_api_url)
+            ):
+                raise ValueError("FRONTEND_URL and PUBLIC_API_URL must use HTTPS in production")
+            if self.session_secret.get_secret_value().lower().startswith(("replace-", "change-me")):
+                raise ValueError("SESSION_SECRET must be generated before production startup")
+            if self.claude_api_enabled:
+                self.require_claude_settings()
             self.require_github_settings()
         return self
 

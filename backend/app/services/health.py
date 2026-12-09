@@ -44,7 +44,9 @@ async def check_postgres(
                 await session.execute(text("SELECT 1"))
         return DependencyStatus(status="ok")
     except Exception as exc:
-        logger.warning("PostgreSQL readiness check failed: %s: %s", type(exc).__name__, exc)
+        logger.warning(
+            "PostgreSQL readiness check failed", extra={"error_type": type(exc).__name__}
+        )
         return DependencyStatus(status="error", detail="PostgreSQL connection failed.")
 
 
@@ -61,7 +63,7 @@ async def check_redis(
             return DependencyStatus(status="error", detail="Redis PING returned false.")
         return DependencyStatus(status="ok")
     except Exception as exc:
-        logger.warning("Redis readiness check failed: %s: %s", type(exc).__name__, exc)
+        logger.warning("Redis readiness check failed", extra={"error_type": type(exc).__name__})
         return DependencyStatus(status="error", detail="Redis connection failed.")
 
 

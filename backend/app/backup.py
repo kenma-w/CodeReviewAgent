@@ -25,6 +25,9 @@ class BackupTool:
         self.command = ["docker", "compose", "--project-directory", str(ROOT)]
         if env_file:
             self.command += ["--env-file", str(env_file.resolve())]
+        self.environment = (
+            {**os.environ, "APP_ENV_FILE": str(env_file.resolve())} if env_file else None
+        )
         self.command += ["-f", str((compose_file or ROOT / "compose.yaml").resolve())]
 
     def _run(
@@ -40,6 +43,7 @@ class BackupTool:
                 stdin=source,
                 stdout=target if target is not None else subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                env=self.environment,
                 check=True,
                 timeout=600,
             )

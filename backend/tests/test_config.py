@@ -130,6 +130,39 @@ def test_production_env_requires_all_secrets_on_startup(
 ) -> None:
     _set_core_env(monkeypatch)
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("FRONTEND_URL", "https://review.example.com")
+    monkeypatch.setenv("PUBLIC_API_URL", "https://review.example.com")
+    monkeypatch.setenv("CLAUDE_API_ENABLED", "true")
 
     with pytest.raises(ConfigurationError, match="ANTHROPIC_API_KEY"):
         load_settings(env_file=None)
+
+
+def test_production_refuses_plain_http_origins(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_core_env(monkeypatch)
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(ConfigurationError, match="HTTPS"):
+        load_settings(env_file=None)
+
+
+def test_production_can_start_without_claude_while_analysis_is_paused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _set_core_env(monkeypatch)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("FRONTEND_URL", "https://review.example.com")
+    monkeypatch.setenv("PUBLIC_API_URL", "https://review.example.com")
+    monkeypatch.setenv("CLAUDE_API_ENABLED", "false")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    key = tmp_path / "app.pem"
+    key.write_text("test-key", encoding="utf-8")
+    for name, value in {
+        "GITHUB_APP_ID": "123",
+        "GITHUB_CLIENT_ID": "Iv1.test",
+        "GITHUB_CLIENT_SECRET": "test-secret",
+        "GITHUB_WEBHOOK_SECRET": "test-webhook",
+        "GITHUB_PRIVATE_KEY_PATH": str(key),
+    }.items():
+        monkeypatch.setenv(name, value)
+    settings = load_settings(env_file=None)
+    assert settings.anthropic_api_key is None and not settings.claude_api_enabled

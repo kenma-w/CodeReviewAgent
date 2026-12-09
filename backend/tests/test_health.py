@@ -58,6 +58,23 @@ class _FakeRedis:
         return True
 
 
+def test_dependency_failure_logs_do_not_include_connection_details(capsys: Any) -> None:
+    from unittest.mock import AsyncMock
+
+    app = create_app(_make_test_settings())
+    with TestClient(app) as client:
+        private = "postgresql://user:private-password@host/database"
+        redis = _FakeRedis()
+        redis.ping = AsyncMock(side_effect=RuntimeError(private))  # type: ignore[method-assign]
+        app.state.async_session_factory = _FakeSessionFactory()
+        app.state.redis_client = redis
+        response = client.get("/health/ready")
+        assert response.status_code == 503
+    output = capsys.readouterr().out
+    assert "Redis readiness check failed" in output
+    assert "private-password" not in output
+
+
 def test_health_live_and_docs_work() -> None:
     app = create_app(_make_test_settings())
     with TestClient(app) as client:

@@ -79,3 +79,5 @@ completed. See the [MVP guide](docs/mvp.md), [quality evaluation](docs/quality-e
 [earlier milestone record](docs/steps-10-14.md).
 
 Database dump and restore-check commands are in the [backup guide](docs/backups.md).
+The [production setup guide](docs/deployment.md) covers the separate HTTPS stack,
+health checks and remaining deployment acceptance work.

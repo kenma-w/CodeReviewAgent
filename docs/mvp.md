@@ -16,7 +16,7 @@ scheduled for tomorrow; the user must confirm when credits are available.
 | 19–22 | Onboarding, repositories, dashboard, manual reviews/progress, grouped findings, filters, snippets, feedback and versioned settings. Desktop/mobile browser tests use simulated data. |
 | 23–24 | Separate COMMENT publishing, exact-commit/location checks, timeout reconciliation, limits, per-file checkpoints and partial recovery. Provider calls are mocked. |
 | 25 | CI and offline scoring tool implemented. Real 50-PR quality evaluation and measured precision are pending. |
-| 26 | Container images and Compose configuration built locally. Hosted deployment, operational setup and deployed live demonstration are pending. |
+| 26 | Container images, production HTTPS configuration, health checks, log limits and tested backup/restore tooling are prepared. Hosted deployment, operational configuration and deployed live demonstration are pending. |
 
 ## Offline preview
 
@@ -61,6 +61,10 @@ deployment still needs an HTTPS reverse proxy, production origins/secrets,
 database backups and restore checks, monitoring and the live acceptance test.
 Set `APP_ENV=production` and HTTPS frontend/API origins for deployment. Keep
 database and Redis private.
+
+The separate [production deployment guide](deployment.md) uses
+`compose.production.yaml`: only the HTTPS proxy exposes host ports, backend
+services use HTTPS origins, and live analysis remains paused by default.
 
 [Database backup tooling](backups.md) now supports custom-format dumps and a real
 restore check in a disposable database. A synthetic-data round trip passed locally.
@@ -122,9 +126,11 @@ overflow. Windows uses installed Chrome; Linux CI installs Playwright Chromium.
 GitHub Actions runs backend/frontend checks and integration tests with fake
 credentials. Live quality evaluation follows [quality-evaluation.md](quality-evaluation.md).
 
-Latest local verification: **127 backend tests**, **4 frontend tests**, and
-**2 offline browser tests** passed. Ruff, strict mypy (78 source files), frontend
+Latest local verification: **138 backend tests** (including a real disposable
+backup/restore), **4 frontend tests**, and **2 offline browser tests** passed.
+Ruff, strict mypy (81 source files), frontend
 lint, production frontend build and Alembic schema parity passed. API/frontend
 Docker images built successfully. The Linux API image also passed non-root import,
 read-only key mount and four-task Celery registration checks with Claude disabled.
-These results do not claim successful hosted CI or live model quality evaluation.
+Production topology, Caddy validation and network-isolated OAuth log privacy checks
+also passed locally. Live model quality and hosted deployment remain unverified.

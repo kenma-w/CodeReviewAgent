@@ -19,15 +19,37 @@ jobs:
       - run: npm run check
   deployment:
     runs-on: ubuntu-latest
-    env:
-      APP_ENV_FILE: .env.production.example
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose --env-file .env.production.example -f compose.production.yaml config --format json | python .github/scripts/check_config.py --expect-analysis-paused
-      - run: docker run --rm --network none -e APP_DOMAIN=review.example.com -e ACME_EMAIL=you@example.com -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - run: docker run --rm --network none -e APP_DOMAIN=:8080 -e ACME_EMAIL=you@example.com -v "$PWD/.github/scripts:/checks:ro" -v "$PWD/frontend/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint sh caddy:2-alpine /checks/check_proxy.sh
-      - run: docker build -f backend/Dockerfile.web -t codereviewagent-web:check .
-      - run: docker run --rm -i --network none --entrypoint python codereviewagent-web:check - < .github/scripts/check_web.py
+      - run: docker build -f backend/Dockerfile -t codereviewagent-api:check .
+      - name: Check API startup without external connections
+        run: |
+          trap 'docker rm -f api-smoke >/dev/null' EXIT
+          docker run --detach --name api-smoke --network none \
+            -e APP_ENV=test \
+            -e DATABASE_URL=postgresql://fake:fake@127.0.0.1:5432/fake \
+            -e CELERY_BROKER_URL=redis://127.0.0.1:6379/0 \
+            -e SESSION_SECRET=container-check-only-not-a-production-secret \
+            -e CLAUDE_API_ENABLED=false codereviewagent-api:check
+          docker exec -i api-smoke python - <<'PY'
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          for attempt in range(100):
+              try:
+                  with urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=1) as response:
+                      assert json.load(response) == {'status': 'ok'}
+                  break
+              except urllib.error.URLError:
+                  if attempt == 99:
+                      raise
+                  time.sleep(0.1)
+          with urllib.request.urlopen('http://127.0.0.1:8000/api/v1/runtime', timeout=2) as response:
+              assert json.load(response)['analysis_enabled'] is False
+          print('API image startup passed with networking disabled')
+          PY
   backend:
     runs-on: ubuntu-latest
     services:
@@ -58,8 +80,7 @@ jobs:
           python-version: '3.12'
       - run: uv sync --locked
       - run: uv run ruff check .
-      - run: uv run ruff check ../.github/scripts/check_config.py ../.github/scripts/check_web.py --config pyproject.toml
-      - run: uv run mypy app tests migrations ../.github/scripts/check_config.py ../.github/scripts/check_web.py
+      - run: uv run mypy app tests migrations
       - run: uv run pytest --cov=app
   frontend:
     runs-on: ubuntu-latest

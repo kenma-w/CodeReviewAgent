@@ -19,7 +19,6 @@ from app.core.config import Settings, load_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.db.session import create_async_db_engine, create_async_session_factory
-from app.frontend import DashboardFiles
 from app.integrations.github import GitHubClient
 
 logger = logging.getLogger(__name__)
@@ -112,6 +111,4 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health.router)
     app.include_router(api_router)
-    if resolved_settings.frontend_dist_path is not None:
-        app.mount("/", DashboardFiles(resolved_settings.frontend_dist_path), name="dashboard")
     return app

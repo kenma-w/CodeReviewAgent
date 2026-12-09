@@ -106,6 +106,6 @@ Never put credentials in frontend variables. Configure hosted backups and
 monitoring separately. `python -m app.backup --help` describes the local Compose
 backup utility; it does not back up Railway's managed database.
 
-`docs/` and `deploy/` are local-only directories excluded from Git and image
-contexts. CI helpers live in `.github/scripts/`. The optional server stack uses
-`compose.production.yaml`, `.env.production.example` and `frontend/Caddyfile`.
+`compose.yaml` runs the local development stack. Production deployment uses
+Vercel's frontend configuration and `.railway/railway.ts`. `docs/` and `deploy/`
+are local-only directories excluded from Git and image contexts.

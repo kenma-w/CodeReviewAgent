@@ -1,5 +1,7 @@
 """Publication uses a fake GitHub transport and reconciles an ambiguous POST once."""
 
+import uuid
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import httpx
@@ -24,9 +26,22 @@ from tests.test_github import run
 pytestmark = pytest.mark.postgres
 
 
-@pytest.mark.parametrize("ambiguous", [False, True])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "normal",
+        "ambiguous",
+        "preflight",
+        "duplicate",
+        "superseded",
+        "draft",
+        "revoked",
+        "stale_lease",
+        "uncertain_missing",
+    ],
+)
 def test_publication_posts_once_and_preserves_analysis(
-    postgres_url: URL, monkeypatch: pytest.MonkeyPatch, ambiguous: bool
+    postgres_url: URL, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     engine = create_engine(postgres_url)
     with Session(engine) as db, db.begin():
@@ -60,13 +75,32 @@ def test_publication_posts_once_and_preserves_analysis(
         db.flush()
         identifier = review.id
         db.add(StoredFinding(run_id=identifier, **FINDING))
+        if mode == "revoked":
+            installation.active = False
+        if mode in {"stale_lease", "uncertain_missing"}:
+            db.add(
+                PublicationAttempt(
+                    run_id=identifier,
+                    marker=f"<!-- code-review-agent:{identifier} -->",
+                    status="publishing" if mode == "uncertain_missing" else "preparing",
+                    worker_token=uuid.uuid4(),
+                    lease_expires_at=datetime.now(UTC) - timedelta(minutes=1),
+                )
+            )
     posts = 0
     published = False
+    blocked = mode == "preflight"
+    duplicate_checked = False
     marker = f"<!-- code-review-agent:{identifier} -->"
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal posts, published
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal posts, published, duplicate_checked
         if request.url.path.endswith("/reviews"):
+            if blocked:
+                return httpx.Response(403, json={"message": "Temporarily unavailable"})
+            if mode == "duplicate" and not duplicate_checked:
+                duplicate_checked = True
+                await publish_run(identifier)
             if request.method == "POST":
                 import json
 
@@ -75,7 +109,7 @@ def test_publication_posts_once_and_preserves_analysis(
                 assert body["comments"][0]["line"] == 2
                 posts += 1
                 published = True
-                if ambiguous:
+                if mode == "ambiguous":
                     raise httpx.ReadTimeout("ambiguous response", request=request)
                 return httpx.Response(200, json={"id": 555})
             return httpx.Response(
@@ -88,7 +122,13 @@ def test_publication_posts_once_and_preserves_analysis(
             )
         if request.url.path.endswith("/files"):
             return httpx.Response(200, json=[file_data().model_dump()])
-        return httpx.Response(200, json=pr_data().model_dump())
+        return httpx.Response(
+            200,
+            json=pr_data(
+                head={"sha": "c" * 40} if mode == "superseded" else {"sha": "a" * 40},
+                draft=mode == "draft",
+            ).model_dump(),
+        )
 
     original = httpx.AsyncClient
     monkeypatch.setattr(
@@ -102,12 +142,31 @@ def test_publication_posts_once_and_preserves_analysis(
     monkeypatch.setattr("app.tasks.publish.engine_for_worker", lambda: engine)
     try:
         run(publish_run(identifier))
+        if mode == "preflight":
+            with Session(engine) as db:
+                attempt = db.scalars(select(PublicationAttempt)).one()
+                assert attempt.status == "failed" and attempt.worker_token is None
+                assert posts == 0
+            blocked = False
         run(publish_run(identifier))
-        assert posts == 1
+        withheld = mode in {"superseded", "draft", "revoked", "uncertain_missing"}
+        assert posts == (0 if withheld else 1)
         with Session(engine) as db:
             attempt = db.scalars(select(PublicationAttempt)).one()
-            assert attempt.status == "published" and attempt.github_review_id == 555
+            expected = {
+                "superseded": "superseded",
+                "draft": "superseded",
+                "revoked": "failed",
+                "uncertain_missing": "uncertain",
+            }.get(mode, "published")
+            assert attempt.status == expected
+            assert attempt.github_review_id == (None if withheld else 555)
+            assert attempt.worker_token is None
             saved = db.get(ReviewRun, identifier)
-            assert saved and saved.status == ReviewStatus.COMPLETED
+            assert saved and saved.status == (
+                ReviewStatus.SUPERSEDED
+                if mode in {"superseded", "draft"}
+                else ReviewStatus.COMPLETED
+            )
     finally:
         engine.dispose()

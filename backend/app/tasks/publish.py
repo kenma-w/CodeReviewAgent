@@ -2,10 +2,12 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import load_settings
@@ -35,30 +37,67 @@ async def publish_run(identifier: uuid.UUID) -> None:
     engine, settings = engine_for_worker(), load_settings()
     with Session(engine) as db, db.begin():
         run = db.get(ReviewRun, identifier)
-        if not run or run.status not in {ReviewStatus.COMPLETED, ReviewStatus.PARTIAL}:
+        if not run:
+            return
+        if run.status not in {ReviewStatus.COMPLETED, ReviewStatus.PARTIAL}:
+            obsolete = db.scalar(
+                select(PublicationAttempt)
+                .where(PublicationAttempt.run_id == identifier)
+                .with_for_update()
+            )
+            if (
+                obsolete
+                and obsolete.status != "published"
+                and (
+                    not obsolete.worker_token
+                    or not obsolete.lease_expires_at
+                    or obsolete.lease_expires_at <= datetime.now(UTC)
+                )
+            ):
+                obsolete.status, obsolete.error = "superseded", "analysis_no_longer_publishable"
+                obsolete.worker_token, obsolete.lease_expires_at = None, None
             return
         pr = db.get(PullRequest, run.pull_request_id)
         assert pr
         repo = db.get(Repository, pr.repository_id)
         assert repo
         install = db.get(Installation, repo.installation_id)
-        if not install or not install.active or not repo.active:
-            return
+        db.execute(
+            insert(PublicationAttempt)
+            .values(run_id=identifier, marker=f"<!-- code-review-agent:{identifier} -->")
+            .on_conflict_do_nothing(index_elements=[PublicationAttempt.run_id])
+        )
         attempt = db.scalar(
             select(PublicationAttempt)
             .where(PublicationAttempt.run_id == identifier)
             .with_for_update()
         )
-        if attempt and attempt.status == "published":
+        assert attempt
+        if attempt.status == "published":
             return
-        if attempt is None:
-            attempt = PublicationAttempt(
-                run_id=identifier, marker=f"<!-- code-review-agent:{identifier} -->"
+        if (
+            attempt.worker_token
+            and attempt.lease_expires_at
+            and attempt.lease_expires_at > datetime.now(UTC)
+        ):
+            return
+        if not install or not install.active or not repo.active:
+            attempt.status = (
+                "uncertain"
+                if attempt.status in {"publishing", "uncertain", "reconciling"}
+                else "failed"
             )
-            db.add(attempt)
-            db.flush()
+            attempt.error = "repository_access_revoked"
+            attempt.worker_token, attempt.lease_expires_at = None, None
+            return
         attempt_id, previous, marker = attempt.id, attempt.status, attempt.marker
-        attempt.status = "publishing"
+        uncertain = previous in {"publishing", "uncertain", "reconciling"}
+        lease = uuid.uuid4()
+        attempt.worker_token, attempt.lease_expires_at = (
+            lease,
+            datetime.now(UTC) + timedelta(minutes=5),
+        )
+        attempt.status, attempt.error = "reconciling" if uncertain else "preparing", None
         owner, name, number, head, base = (
             repo.owner,
             repo.name,
@@ -71,6 +110,7 @@ async def publish_run(identifier: uuid.UUID) -> None:
             run.summary or "",
             run.config_snapshot,
         )
+        repository_id, internal_installation_id = repo.id, install.id
         fields = (
             "file_path",
             "line_start",
@@ -88,8 +128,9 @@ async def publish_run(identifier: uuid.UUID) -> None:
             for v in db.scalars(select(StoredFinding).where(StoredFinding.run_id == identifier))
         ]
     status, review_id, error = "failed", None, None
+    post_started = False
     try:
-        async with httpx.AsyncClient() as http:
+        async with asyncio.timeout(120), httpx.AsyncClient() as http:
             github = GitHubClient(settings, http)
             token = await github.installation_token(installation_id)
             path = f"/repos/{owner}/{name}/pulls/{number}/reviews"
@@ -105,7 +146,7 @@ async def publish_run(identifier: uuid.UUID) -> None:
             )
             if found:
                 status, review_id = "published", found["id"]
-            elif previous in {"publishing", "uncertain"}:
+            elif uncertain:
                 status, error = "uncertain", "publication_outcome_unknown"
             else:
                 snapshot = await github.pull_request(owner, name, number, token)
@@ -161,11 +202,6 @@ async def publish_run(identifier: uuid.UUID) -> None:
                                 body += "\n" + text + "\n"
                         except (ValueError, KeyError):
                             body += "\n" + text + "\n"
-                    # Record uncertainty before submitting to prevent blind reposting after a crash.
-                    with Session(engine) as db, db.begin():
-                        current = db.get(PublicationAttempt, attempt_id)
-                        assert current
-                        current.status = "publishing"
                     latest = await github.pull_request(owner, name, number, token)
                     if (
                         latest.head.sha != head
@@ -175,7 +211,36 @@ async def publish_run(identifier: uuid.UUID) -> None:
                     ):
                         status, error = "superseded", "pr_changed"
                     else:
+                        with Session(engine) as db, db.begin():
+                            owned = db.scalar(
+                                select(PublicationAttempt)
+                                .where(PublicationAttempt.id == attempt_id)
+                                .with_for_update()
+                            )
+                            current_run = db.get(ReviewRun, identifier)
+                            current_repo = db.get(Repository, repository_id)
+                            current_install = db.get(Installation, internal_installation_id)
+                            if not owned or owned.worker_token != lease:
+                                return
+                            if (
+                                not current_run
+                                or current_run.status
+                                not in {ReviewStatus.COMPLETED, ReviewStatus.PARTIAL}
+                                or not current_repo
+                                or not current_repo.active
+                                or not current_install
+                                or not current_install.active
+                            ):
+                                owned.status, owned.error = (
+                                    "failed",
+                                    "publication_no_longer_allowed",
+                                )
+                                owned.worker_token, owned.lease_expires_at = None, None
+                                return
+                            # Commit this phase before the POST so a crash triggers reconciliation.
+                            owned.status = "publishing"
                         # POST publication is deliberately never retried by the generic REST client.
+                        post_started = True
                         response = await http.post(
                             "https://api.github.com" + path,
                             headers={
@@ -200,12 +265,20 @@ async def publish_run(identifier: uuid.UUID) -> None:
                                 else ("failed", "github_publication_rejected")
                             )
     except Exception:
-        status, error = "uncertain", "github_publication_uncertain"
+        status, error = (
+            ("uncertain", "github_publication_uncertain")
+            if post_started or uncertain
+            else ("failed", "github_publication_preflight_failed")
+        )
     with Session(engine) as db, db.begin():
-        current = db.get(PublicationAttempt, attempt_id)
+        current = db.scalar(
+            select(PublicationAttempt).where(PublicationAttempt.id == attempt_id).with_for_update()
+        )
         assert current
-        if current.status != "published" or status == "published":
-            current.status, current.github_review_id, current.error = status, review_id, error
+        if current.worker_token != lease:
+            return
+        current.status, current.github_review_id, current.error = status, review_id, error
+        current.worker_token, current.lease_expires_at = None, None
         if status == "superseded":
             stale = db.get(ReviewRun, identifier)
             if stale:

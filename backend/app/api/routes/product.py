@@ -1,6 +1,7 @@
 """Dashboard, review requests, versioned settings, feedback and explicit publication."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
@@ -213,10 +214,25 @@ async def publish(
         )
         await db.execute(stmt.on_conflict_do_nothing(index_elements=[PublicationAttempt.run_id]))
         existing = await db.scalar(
-            select(PublicationAttempt).where(PublicationAttempt.run_id == review_id)
+            select(PublicationAttempt)
+            .where(PublicationAttempt.run_id == review_id)
+            .with_for_update()
         )
         assert existing
         if existing.status != "published":
+            if (
+                existing.worker_token
+                and existing.lease_expires_at
+                and existing.lease_expires_at > datetime.now(UTC)
+            ):
+                return {"status": existing.status}
+            existing.status = (
+                "reconciling"
+                if existing.status in {"publishing", "uncertain", "reconciling"}
+                else "queued"
+            )
+            existing.error = None
+            existing.worker_token, existing.lease_expires_at = None, None
             pending = await db.scalar(
                 select(OutboxEvent.id).where(
                     OutboxEvent.run_id == review_id,

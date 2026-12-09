@@ -6,7 +6,7 @@ from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import load_settings
-from app.models import OutboxEvent, ReviewFile, ReviewRun, ReviewStatus
+from app.models import OutboxEvent, PublicationAttempt, ReviewFile, ReviewRun, ReviewStatus
 from app.tasks.celery_app import celery_app, task
 from app.tasks.worker import engine_for_worker
 
@@ -91,3 +91,48 @@ def reconcile() -> None:
             run.recovery_count += 1
             run.status, run.worker_token = ReviewStatus.QUEUED, None
             db.add(OutboxEvent(run_id=run.id, kind="analyse"))
+
+        publications = db.scalars(
+            select(PublicationAttempt)
+            .where(
+                PublicationAttempt.status.in_(["queued", "preparing", "publishing", "reconciling"]),
+                PublicationAttempt.updated_at < now - timedelta(minutes=5),
+            )
+            .with_for_update(skip_locked=True)
+            .limit(100)
+        ).all()
+        for publication in publications:
+            if (
+                publication.worker_token
+                and publication.lease_expires_at
+                and publication.lease_expires_at > now
+            ):
+                continue
+            pending = db.scalar(
+                select(
+                    exists().where(
+                        OutboxEvent.run_id == publication.run_id,
+                        OutboxEvent.kind == "publish",
+                        OutboxEvent.sent_at.is_(None),
+                    )
+                )
+            )
+            if pending:
+                continue
+            recent = db.scalar(
+                select(func.max(OutboxEvent.sent_at)).where(
+                    OutboxEvent.run_id == publication.run_id, OutboxEvent.kind == "publish"
+                )
+            )
+            if recent and recent > now - timedelta(minutes=5):
+                continue
+            publication.worker_token, publication.lease_expires_at = None, None
+            if publication.recovery_count >= 3:
+                publication.status = (
+                    "uncertain" if publication.status in {"publishing", "reconciling"} else "failed"
+                )
+                publication.error = "publication_recovery_exhausted"
+                continue
+            publication.recovery_count += 1
+            # Preserve publishing/reconciling: the next worker must only reconcile.
+            db.add(OutboxEvent(run_id=publication.run_id, kind="publish"))

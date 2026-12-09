@@ -83,3 +83,6 @@ class PublicationAttempt(IdentityMixin, TimestampMixin, Base):
     github_review_id: Mapped[int | None] = mapped_column(BigInteger)
     error: Mapped[str | None] = mapped_column(Text)
     marker: Mapped[str] = mapped_column(String(128), unique=True)
+    worker_token: Mapped[uuid.UUID | None] = mapped_column()
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recovery_count: Mapped[int] = mapped_column(Integer, server_default="0")

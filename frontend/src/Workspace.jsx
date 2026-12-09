@@ -567,13 +567,19 @@ function Review({ runtime }) {
                   disabled={
                     publish.isPending ||
                     run.outdated ||
-                    ["queued", "publishing", "published"].includes(
-                      run.publication?.status,
-                    )
+                    [
+                      "queued",
+                      "preparing",
+                      "publishing",
+                      "reconciling",
+                      "published",
+                    ].includes(run.publication?.status)
                   }
                   onClick={() => publish.mutate()}
                 >
-                  Publish COMMENT review to GitHub
+                  {run.publication?.status === "uncertain"
+                    ? "Check publication on GitHub"
+                    : "Publish review to GitHub"}
                 </button>
               )}
               <Notice mutation={publish} />

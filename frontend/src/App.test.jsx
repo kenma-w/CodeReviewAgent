@@ -12,5 +12,19 @@ describe("App", () => {
         },
       }),
     ).toBe(3000);
+    expect(
+      polling({
+        state: {
+          data: { status: "completed", publication: { status: "reconciling" } },
+        },
+      }),
+    ).toBe(3000);
+    expect(
+      polling({
+        state: {
+          data: { status: "completed", publication: { status: "uncertain" } },
+        },
+      }),
+    ).toBe(false);
   });
 });

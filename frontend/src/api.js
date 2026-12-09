@@ -133,7 +133,9 @@ export const write = (path, data, method = "POST") =>
 export const active = (status) => ["queued", "running"].includes(status);
 export const polling = (query) =>
   active(query.state.data?.status) ||
-  ["queued", "publishing"].includes(query.state.data?.publication?.status)
+  ["queued", "preparing", "publishing", "reconciling"].includes(
+    query.state.data?.publication?.status,
+  )
     ? 3000
     : false;
 export function startDemo() {

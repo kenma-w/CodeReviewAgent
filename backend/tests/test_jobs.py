@@ -10,7 +10,14 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app.models import OutboxEvent, ReviewRun, ReviewStatus
+from app.models import (
+    OutboxEvent,
+    PublicationAttempt,
+    PullRequest,
+    Repository,
+    ReviewRun,
+    ReviewStatus,
+)
 from app.tasks.dispatcher import dispatch, reconcile
 from app.tasks.worker import claim
 from tests.test_auth_integration import MockGitHub, api, login
@@ -101,5 +108,91 @@ def test_manual_review_is_durable_and_claims_only_once(
             with Session(engine) as db:
                 pending = db.scalars(select(OutboxEvent).where(OutboxEvent.sent_at.is_(None))).all()
                 assert len(pending) == 1 and pending[0].attempts == 1
+        finally:
+            engine.dispose()
+
+
+@pytest.mark.parametrize("state", ["queued", "preparing", "publishing", "reconciling"])
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_publication_recovery_is_bounded_and_preserves_uncertainty(
+    postgres_url: URL,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    exhausted: bool,
+) -> None:
+    import uuid
+
+    with api(postgres_url) as (client, _):
+        queue(client)
+        engine = create_engine(postgres_url)
+        old = datetime.now(UTC) - timedelta(minutes=10)
+        try:
+            with Session(engine) as db, db.begin():
+                repo = db.scalars(select(Repository)).one()
+                pr = PullRequest(
+                    repository_id=repo.id,
+                    number=1,
+                    title="Example",
+                    head_sha="a" * 40,
+                    base_sha="b" * 40,
+                )
+                db.add(pr)
+                db.flush()
+                review = ReviewRun(
+                    pull_request_id=pr.id,
+                    head_sha=pr.head_sha,
+                    base_sha=pr.base_sha,
+                    model="fake",
+                    config_version="1",
+                    prompt_version="1",
+                    status=ReviewStatus.COMPLETED,
+                )
+                db.add(review)
+                db.flush()
+                identifier = review.id
+                db.add(
+                    PublicationAttempt(
+                        run_id=identifier,
+                        marker=f"<!-- code-review-agent:{identifier} -->",
+                        status=state,
+                        worker_token=uuid.uuid4(),
+                        lease_expires_at=old,
+                        updated_at=old,
+                        recovery_count=3 if exhausted else 0,
+                    )
+                )
+                db.add(OutboxEvent(run_id=identifier, kind="publish", sent_at=old))
+            monkeypatch.setattr("app.tasks.dispatcher.engine_for_worker", lambda: engine)
+            reconcile()
+            reconcile()
+            with Session(engine) as db:
+                publication = db.scalars(select(PublicationAttempt)).one()
+                pending = db.scalars(select(OutboxEvent).where(OutboxEvent.sent_at.is_(None))).all()
+                assert publication.worker_token is None
+                assert len(pending) == (0 if exhausted else 1)
+                if exhausted:
+                    assert publication.status == (
+                        "uncertain" if state in {"publishing", "reconciling"} else "failed"
+                    )
+                else:
+                    assert publication.status == state and publication.recovery_count == 1
+            if not exhausted:
+                csrf = client.get("/api/v1/me").json()["csrf_token"]
+                response = client.post(
+                    f"/api/v1/reviews/{identifier}/publish", headers={"X-CSRF-Token": csrf}
+                )
+                assert response.status_code == 202
+                assert response.json()["status"] == (
+                    "reconciling" if state in {"publishing", "reconciling"} else "queued"
+                )
+                with Session(engine) as db:
+                    assert (
+                        len(
+                            db.scalars(
+                                select(OutboxEvent).where(OutboxEvent.sent_at.is_(None))
+                            ).all()
+                        )
+                        == 1
+                    )
         finally:
             engine.dispose()

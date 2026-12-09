@@ -27,7 +27,7 @@ def test_migration_history_has_one_head() -> None:
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(Config(str(BACKEND_ROOT / "alembic.ini")))
-    assert script.get_heads() == ["0003_jobs"]
+    assert script.get_heads() == ["0004_publication_leases"]
 
 
 @pytest.mark.postgres

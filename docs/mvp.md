@@ -86,6 +86,14 @@ POST responses are reconciled before retrying. If the marker cannot be found,
 publication remains `uncertain` for inspection rather than risking duplicate
 comments. Outdated/draft/closed PRs are withheld; reviews use advisory COMMENT.
 
+Publication workers also use database leases. `preparing` means preflight reads
+have not submitted a review; `publishing` is committed immediately before the POST.
+Interrupted submissions enter `reconciling` before any further action. A transient
+preflight failure is safely retryable, while an unknown POST outcome is never
+blindly repeated. Stalled publication tasks recover at most three times and
+revoked access produces an explicit result instead of leaving the UI queued.
+Migration `0004_publication_leases` adds this ownership and recovery state.
+
 ## Checks without live providers
 
 ```powershell
@@ -110,8 +118,8 @@ overflow. Windows uses installed Chrome; Linux CI installs Playwright Chromium.
 GitHub Actions runs backend/frontend checks and integration tests with fake
 credentials. Live quality evaluation follows [quality-evaluation.md](quality-evaluation.md).
 
-Latest local verification: **112 backend tests**, **4 frontend tests**, and
-**2 offline browser tests** passed. Ruff, strict mypy (77 source files), frontend
+Latest local verification: **127 backend tests**, **4 frontend tests**, and
+**2 offline browser tests** passed. Ruff, strict mypy (78 source files), frontend
 lint, production frontend build and Alembic schema parity passed. API/frontend
 Docker images built successfully. The Linux API image also passed non-root import,
 read-only key mount and four-task Celery registration checks with Claude disabled.

@@ -53,15 +53,17 @@ class MockGitHub:
 
 
 @contextmanager
-def api(url: URL) -> Iterator[tuple[TestClient, MockGitHub]]:
+def api(url: URL, *, browser_origin: str | None = None) -> Iterator[tuple[TestClient, MockGitHub]]:
     settings = _make_test_settings()
     settings.database_url = url.render_as_string(hide_password=False)
     settings.github_client_id = "test-client"
     settings.github_client_secret = SecretStr("test-client-secret")
+    if browser_origin:
+        settings.frontend_url = settings.public_api_url = browser_origin
     handler = MockGitHub()
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     app = create_app(settings)
-    with TestClient(app) as client:
+    with TestClient(app, base_url=browser_origin or "http://testserver") as client:
         github = GitHubClient(settings, http)
         # The PR list must use installation authentication, separate from the dashboard user token.
         import time
@@ -95,6 +97,37 @@ def login(client: TestClient) -> str:
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie
     assert "user-token" not in cookie
     return state
+
+
+def test_https_proxy_login_keeps_host_only_cookies_and_csrf(postgres_url: URL) -> None:
+    origin = "https://review.vercel.app"
+    with api(postgres_url, browser_origin=origin) as (client, _):
+        start = client.get("/api/v1/auth/github/start", follow_redirects=False)
+        query = parse_qs(urlsplit(start.headers["location"]).query)
+        assert query["redirect_uri"] == [origin + "/api/v1/auth/github/callback"]
+        assert "Secure" in start.headers["set-cookie"]
+        assert "Domain=" not in start.headers["set-cookie"]
+        callback = client.get(
+            "/api/v1/auth/github/callback",
+            params={"state": query["state"][0], "code": "test-code"},
+            follow_redirects=False,
+        )
+        assert callback.status_code == 302
+        assert callback.headers["location"] == origin
+        cookie = callback.headers.get_list("set-cookie")[0]
+        assert all(flag in cookie for flag in ("Secure", "HttpOnly", "SameSite=lax"))
+        assert "Domain=" not in cookie
+        current = client.get("/api/v1/me")
+        assert current.status_code == 200
+        csrf = current.json()["csrf_token"]
+        assert client.post(
+            "/api/v1/auth/logout",
+            headers={"Origin": "https://other.vercel.app", "X-CSRF-Token": csrf},
+        ).status_code == 403
+        assert client.post(
+            "/api/v1/auth/logout", headers={"Origin": origin, "X-CSRF-Token": csrf}
+        ).status_code == 204
+        assert client.get("/api/v1/me").status_code == 401
 
 
 def test_login_state_csrf_logout_and_encrypted_sessions(postgres_url: URL) -> None:

@@ -4,6 +4,35 @@ The production Compose configuration is prepared and validated locally. No publi
 deployment or live-provider demonstration has been performed. Paid calls remain
 disabled by default. Step 26's final acceptance test is still pending.
 
+## One web service for the dashboard and API
+
+`deploy/Dockerfile.web` builds the JSX dashboard and Python API into one non-root
+image. This is an alternative to separate frontend/proxy containers for hosts
+that provide HTTPS, or for a temporary tunnel. It does not include PostgreSQL,
+Redis, the worker or dispatcher; those remain separate services.
+
+```sh
+docker build -f deploy/Dockerfile.web -t codereviewagent-web .
+```
+
+Set the same production secrets and database/broker connections as below, keep
+`CLAUDE_API_ENABLED=false`, and set `FRONTEND_URL` and `PUBLIC_API_URL` to the same
+public HTTPS origin. The image accepts the host's `PORT` environment variable
+(default 8000) and sets `FRONTEND_DIST_PATH=/app/frontend`. Apply migrations before
+starting workers. Deep dashboard links work after a reload; missing API routes
+and assets still return errors. No environment files or private keys are copied
+into the image.
+
+For native operation, build `frontend/` and set `FRONTEND_DIST_PATH` to the absolute
+path of `frontend/dist` before starting the API. Leaving the variable unset keeps
+the existing separate frontend setup. A tunnel URL is temporary and requires the
+local services to stay running; it does not satisfy persistent hosted deployment.
+
+CI builds this image and runs `deploy/check_web.py` inside it with networking
+disabled and fake settings. This verifies process startup, the non-root user,
+dashboard deep links, API routing and paused analysis. It does not verify a hosted
+database, GitHub login or a public deployment.
+
 ## Server configuration
 
 Use a Linux server with Docker Compose and a domain pointing to it. The production

@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     # Public URLs
     frontend_url: str = "http://localhost:5173"
     public_api_url: str = "http://localhost:8000"
+    frontend_dist_path: Path | None = None
 
     # Anthropic / Claude
     anthropic_api_key: SecretStr | None = None

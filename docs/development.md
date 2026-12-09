@@ -97,6 +97,18 @@ before Uvicorn loads the application, including when reload is disabled.
 
 ## Deferred live verification
 
+The December 10, 2026 audit reproduced and fixed a missing LangGraph branch for
+blocked providers (`KeyError: 'summary'`). Billing, authentication, permission,
+disabled-provider and unavailable-model errors now reach the summary stage,
+preserve completed file results and skip the remaining files. Ten regression cases
+use fake providers, including failures after a successful file.
+
+The updated suite passed 150 tests with PostgreSQL integration enabled (the
+opt-in Docker backup test was skipped). Frontend unit tests, lint, build and both
+desktop/mobile browser tests passed. The combined dashboard/API image built and
+passed its network-disabled startup check. These results are separate from live
+quality and deployment acceptance.
+
 Step 9's signed GitHub ping and step 10's real OAuth login have been verified.
 The implemented MVP has automated coverage with mocked providers and real local
 PostgreSQL persistence. Successful live Claude analysis, review publication,
